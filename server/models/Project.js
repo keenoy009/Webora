@@ -18,9 +18,17 @@ const projectSchema = new mongoose.Schema({
     type: String,
     required: true
   },
+  description: {
+    type: String,
+    default: ''
+  },
   isPublished: {
     type: Boolean,
     default: false
+  },
+  views: {
+    type: Number,
+    default: 0
   }
 }, {
   timestamps: true

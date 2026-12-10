@@ -1,21 +1,32 @@
 const jwt = require('jsonwebtoken')
 
-const protect = (req, res, next) => {
+const readUserId = (req) => {
   const authHeader = req.headers.authorization
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ message: 'No token provided' })
-  }
-
-  const token = authHeader.split(' ')[1]
-
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET)
-    req.userId = decoded.id
-    next()
+    return jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET).id
   } catch {
-    return res.status(401).json({ message: 'Invalid or expired token' })
+    return undefined
   }
 }
 
+const protect = (req, res, next) => {
+  const userId = readUserId(req)
+  if (userId === null) {
+    return res.status(401).json({ message: 'No token provided' })
+  }
+  if (!userId) {
+    return res.status(401).json({ message: 'Invalid or expired token' })
+  }
+  req.userId = userId
+  next()
+}
+
+// Attaches req.userId when a valid token is present, but never blocks.
+const optionalAuth = (req, res, next) => {
+  req.userId = readUserId(req) || null
+  next()
+}
+
 module.exports = protect
+module.exports.optionalAuth = optionalAuth

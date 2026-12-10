@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import Home from './pages/Home'
 
 // Heavier pages are split into their own chunks and loaded on demand.
@@ -8,6 +8,7 @@ const EditorPage = lazy(() => import('./pages/EditorPage'))
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'))
 const PricingPage = lazy(() => import('./pages/PricingPage'))
 const CommunityPage = lazy(() => import('./pages/CommunityPage'))
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
 
 function PageLoader() {
   return (
@@ -28,7 +29,7 @@ function App() {
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/community" element={<CommunityPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>
     </BrowserRouter>

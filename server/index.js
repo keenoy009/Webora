@@ -1,6 +1,7 @@
 const path = require('path')
 const fs = require('fs')
 const express = require('express')
+const compression = require('compression')
 const cors = require('cors')
 const dotenv = require('dotenv')
 const mongoose = require('mongoose')
@@ -10,7 +11,9 @@ dotenv.config()
 const generateRoute = require('./routes/generateRoute')
 const authRoute = require('./routes/authRoute')
 const projectRoute = require('./routes/projectRoute')
-const { getPublishedProjects } = require('./controllers/projectController')
+const { getPublishedProjects, servePublishedSite } = require('./controllers/projectController')
+const { STYLE_GUIDES } = require('./controllers/generateController')
+const { MODEL_CHAIN } = require('./services/aiService')
 
 const REQUIRED_ENV = ['MONGODB_URI', 'JWT_SECRET', 'OPENROUTER_API_KEY']
 const missing = REQUIRED_ENV.filter((key) => !process.env[key])
@@ -20,6 +23,15 @@ if (missing.length) {
 }
 
 const app = express()
+
+// Render sits behind a proxy; trust it so req.ip is the real client address.
+app.set('trust proxy', 1)
+app.disable('x-powered-by')
+
+// Gzip responses, except the live generation stream (it must flush immediately).
+app.use(compression({
+  filter: (req, res) => req.path !== '/api/generate' && compression.filter(req, res)
+}))
 
 // Allow the configured client origin(s); in production the client is served
 // from this same server, so CORS only matters for local development.
@@ -39,6 +51,12 @@ app.use('/api', generateRoute)
 app.use('/api/auth', authRoute)
 app.use('/api/projects', projectRoute)
 app.get('/api/community', getPublishedProjects)
+app.get('/api/config', (req, res) => {
+  res.json({ styles: Object.keys(STYLE_GUIDES), models: MODEL_CHAIN })
+})
+
+// Public, shareable URL for published sites.
+app.get('/s/:id', servePublishedSite)
 
 app.use('/api', (req, res) => {
   res.status(404).json({ message: 'Route not found' })
