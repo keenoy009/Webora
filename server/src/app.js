@@ -1,14 +1,12 @@
+// Express application: middleware, API routes and the built client.
+// The HTTP server and database connection live in server.js.
 const path = require('path')
 const fs = require('fs')
 const express = require('express')
 const compression = require('compression')
 const helmet = require('helmet')
 const cors = require('cors')
-const dotenv = require('dotenv')
 const mongoose = require('mongoose')
-
-dotenv.config()
-
 const generateRoute = require('./routes/generateRoute')
 const authRoute = require('./routes/authRoute')
 const projectRoute = require('./routes/projectRoute')
@@ -18,13 +16,6 @@ const billing = require('./services/billingService')
 const { getPublishedProjects, servePublishedSite } = require('./controllers/projectController')
 const { STYLE_GUIDES } = require('./controllers/generateController')
 const { MODEL_CHAIN } = require('./services/aiService')
-
-const REQUIRED_ENV = ['MONGODB_URI', 'JWT_SECRET', 'OPENROUTER_API_KEY']
-const missing = REQUIRED_ENV.filter((key) => !process.env[key])
-if (missing.length) {
-  console.error(`Missing required environment variables: ${missing.join(', ')}`)
-  process.exit(1)
-}
 
 const app = express()
 
@@ -95,7 +86,7 @@ app.use((err, req, res, next) => {
 })
 
 // Serve the built React client in production (single-service deploy).
-const clientDist = path.join(__dirname, '..', 'client', 'dist')
+const clientDist = path.join(__dirname, '..', '..', 'client', 'dist')
 if (fs.existsSync(clientDist)) {
   // Hashed assets are cached long-term; index.html must always be revalidated.
   app.use(express.static(clientDist, {
@@ -116,32 +107,4 @@ if (fs.existsSync(clientDist)) {
   })
 }
 
-const PORT = process.env.PORT || 5000
-
-const server = app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`)
-})
-
-// Graceful shutdown so Render deploys don't cut off in-flight requests abruptly.
-const shutdown = (signal) => {
-  console.log(`${signal} received, shutting down`)
-  server.close(() => {
-    mongoose.connection.close(false).finally(() => process.exit(0))
-  })
-  setTimeout(() => process.exit(0), 10_000).unref()
-}
-process.on('SIGTERM', () => shutdown('SIGTERM'))
-process.on('SIGINT', () => shutdown('SIGINT'))
-
-// Start serving straight away and keep retrying the database in the background,
-// so a slow or briefly unreachable database doesn't crash the service.
-mongoose.connection.on('connected', () => console.log('MongoDB connected successfully!'))
-mongoose.connection.on('disconnected', () => console.warn('MongoDB disconnected'))
-
-const connectWithRetry = () => {
-  mongoose.connect(process.env.MONGODB_URI).catch((err) => {
-    console.error('MongoDB connection error, retrying in 10s:', err.message)
-    setTimeout(connectWithRetry, 10_000)
-  })
-}
-connectWithRetry()
+module.exports = app

@@ -10,7 +10,7 @@ import { compressImage } from '../lib/image'
 import { STYLE_PRESETS, shareUrl } from '../lib/constants'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
-import { editorScript } from '../editorScript'
+import { editorScript } from '../lib/editorScript'
 import PaywallModal from '../components/PaywallModal'
 
 const MAX_HISTORY = 30
