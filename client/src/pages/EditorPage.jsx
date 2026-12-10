@@ -1,117 +1,139 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, Link } from 'react-router-dom'
-import axios from 'axios'
+import api from '../lib/api'
 import { Send, Save, Download, Eye, Globe, Monitor, Tablet, Smartphone, Code, X, Undo2, Redo2, ImagePlus } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { editorScript } from '../editorScript'
 
 const previewBlockerScript = `
 <script>
-  document.addEventListener('click', function(e) {
-    const link = e.target.closest('a');
-    if (link) {
-      e.preventDefault();
-      const href = link.getAttribute('href');
-      if (href && href.length > 1 && href.startsWith('#')) {
-        try {
-          const target = document.querySelector(href);
-          if (target) {
-            target.scrollIntoView({ behavior: 'smooth' });
+  document.addEventListener('DOMContentLoaded', function() {
+    document.addEventListener('click', function(e) {
+      const link = e.target.closest('a');
+      if (link) {
+        e.preventDefault();
+        const href = link.getAttribute('href');
+        if (href && href.length > 1 && href.startsWith('#')) {
+          try {
+            const target = document.querySelector(href);
+            if (target) {
+              target.scrollIntoView({ behavior: 'smooth' });
+            }
+          } catch (err) {
+            console.log('Invalid selector:', href);
           }
-        } catch (err) {
-          console.log('Invalid selector:', href);
         }
       }
-    }
-  });
+    });
 
-  document.addEventListener('submit', function(e) {
-    e.preventDefault();
+    document.addEventListener('submit', function(e) {
+      e.preventDefault();
+    });
   });
 </script>
 `
 
+const WELCOME_MESSAGE = { role: 'assistant', content: 'Hi! Describe your website and I will generate it for you!' }
+
+// Works out the editor's starting state once: an opened project, a new prompt, or a saved draft.
+function getInitialState(state) {
+  const base = {
+    messages: [WELCOME_MESSAGE],
+    input: '',
+    code: '',
+    projectId: null,
+    title: 'New Project',
+    description: 'A custom website'
+  }
+
+  if (state?.code) {
+    return {
+      ...base,
+      code: state.code,
+      projectId: state.projectId || null,
+      title: state.title || base.title,
+      messages: [{ role: 'assistant', content: 'Welcome back! Here is your saved website.' }]
+    }
+  }
+
+  if (state?.prompt) {
+    return {
+      ...base,
+      input: state.prompt,
+      title: state.prompt.trim().split(/\s+/).slice(0, 4).join(' ')
+    }
+  }
+
+  try {
+    const draft = JSON.parse(localStorage.getItem('webora_draft'))
+    if (draft) {
+      return {
+        ...base,
+        code: draft.code || '',
+        messages: draft.messages || base.messages,
+        title: draft.title || base.title,
+        description: draft.description || base.description,
+        projectId: draft.projectId || null
+      }
+    }
+  } catch {
+    localStorage.removeItem('webora_draft')
+  }
+  return base
+}
+
 function EditorPage() {
   const location = useLocation()
-  const initialPrompt = location.state?.prompt || ''
-  const savedCode = location.state?.code || ''
-  const savedProjectId = location.state?.projectId || null
-  
+  const [initial] = useState(() => getInitialState(location.state))
+
   const { token, refreshUser } = useAuth()
   const navigate = useNavigate()
 
-  const [messages, setMessages] = useState([
-    {
-      role: 'assistant',
-      content: 'Hi! Describe your website and I will generate it for you!'
-    }
-  ])
-  const [input, setInput] = useState('')
+  const [messages, setMessages] = useState(initial.messages)
+  const [input, setInput] = useState(initial.input)
   const [isGenerating, setIsGenerating] = useState(false)
-  const [generatedCode, setGeneratedCode] = useState('')
+  const [generatedCode, setGeneratedCode] = useState(initial.code)
   const [device, setDevice] = useState('desktop')
   const [isSaving, setIsSaving] = useState(false)
-  const [projectId, setProjectId] = useState(null)
+  const [projectId, setProjectId] = useState(initial.projectId)
   const [isEditMode, setIsEditMode] = useState(false)
   const [showCode, setShowCode] = useState(false)
-  const [websiteTitle, setWebsiteTitle] = useState('My Website')
-  const [websiteDescription, setWebsiteDescription] = useState('A custom website')
+  const [websiteTitle, setWebsiteTitle] = useState(initial.title)
+  const [websiteDescription, setWebsiteDescription] = useState(initial.description)
   const [uploadedImages, setUploadedImages] = useState([])
-  const [draftLoaded, setDraftLoaded] = useState(false)
 
-  const [history, setHistory] = useState([])
-  const [historyIndex, setHistoryIndex] = useState(-1)
+  const [history, setHistory] = useState(initial.code ? [initial.code] : [])
+  const [historyIndex, setHistoryIndex] = useState(initial.code ? 0 : -1)
+  const historyIndexRef = useRef(historyIndex)
+  const iframeRef = useRef(null)
 
   useEffect(() => {
-    if (savedCode) {
-      setGeneratedCode(savedCode)
-      setProjectId(savedProjectId)
-      setMessages([
-        {
-          role: 'assistant',
-          content: 'Welcome back! Here is your saved website.'
-        }
-      ])
-      setHistory([savedCode])
-      setHistoryIndex(0)
-      setDraftLoaded(true)
-    } else if (initialPrompt) {
-      setInput(initialPrompt)
-      setDraftLoaded(true)
-    } else {
-      const cached = localStorage.getItem('webora_draft')
-      if (cached) {
-        try {
-          const draft = JSON.parse(cached)
-          setGeneratedCode(draft.code || '')
-          setMessages(draft.messages || [{ role: 'assistant', content: 'Hi! Describe your website and I will generate it for you!' }])
-          setWebsiteTitle(draft.title || 'My Website')
-          setWebsiteDescription(draft.description || 'A custom website')
-          setProjectId(draft.projectId || null)
-          setHistory(draft.code ? [draft.code] : [])
-          setHistoryIndex(draft.code ? 0 : -1)
-        } catch (err) {
-          console.log('No valid draft found')
-        }
-      }
-      setDraftLoaded(true)
-    }
+    historyIndexRef.current = historyIndex
+  }, [historyIndex])
+
+  const pushToHistory = useCallback((newCode) => {
+    const index = historyIndexRef.current
+    setGeneratedCode(newCode)
+    setHistory(prev => [...prev.slice(0, index + 1), newCode])
+    setHistoryIndex(index + 1)
+    historyIndexRef.current = index + 1
   }, [])
 
   useEffect(() => {
     const handleMessage = (event) => {
-      if (event.data.type === 'CONTENT_UPDATED') {
+      // Only accept edits coming from our own preview iframe.
+      if (event.source !== iframeRef.current?.contentWindow) return
+      if (event.data?.type === 'CONTENT_UPDATED' && typeof event.data.html === 'string') {
         pushToHistory(event.data.html)
       }
     }
 
     window.addEventListener('message', handleMessage)
-
     return () => window.removeEventListener('message', handleMessage)
-  }, [history, historyIndex])
+  }, [pushToHistory])
 
   useEffect(() => {
-    if (draftLoaded && generatedCode) {
+    if (generatedCode) {
       localStorage.setItem('webora_draft', JSON.stringify({
         code: generatedCode,
         messages,
@@ -120,16 +142,7 @@ function EditorPage() {
         projectId
       }))
     }
-  }, [generatedCode, messages, websiteTitle, websiteDescription, projectId, draftLoaded])
-
-  const pushToHistory = (newCode) => {
-    setGeneratedCode(newCode)
-    setHistory(prev => {
-      const trimmed = prev.slice(0, historyIndex + 1)
-      return [...trimmed, newCode]
-    })
-    setHistoryIndex(prev => prev + 1)
-  }
+  }, [generatedCode, messages, websiteTitle, websiteDescription, projectId])
 
   const handleUndo = () => {
     if (historyIndex > 0) {
@@ -149,8 +162,11 @@ function EditorPage() {
 
   const handleImageUpload = (e) => {
     const files = Array.from(e.target.files)
-    
     files.forEach(file => {
+      if (file.size > 2 * 1024 * 1024) {
+        alert(`${file.name} is too large (max 2MB).`)
+        return
+      }
       const reader = new FileReader()
       reader.onload = () => {
         setUploadedImages(prev => [...prev, { name: file.name, url: reader.result }])
@@ -164,7 +180,7 @@ function EditorPage() {
   }
 
   const handleSend = () => {
-    if (!input.trim()) return
+    if (!input.trim() || isGenerating) return
 
     if (!token) {
       navigate('/auth')
@@ -174,15 +190,14 @@ function EditorPage() {
     const userMessage = { role: 'user', content: input }
     setMessages(prev => [...prev, userMessage])
     const currentPrompt = input
+    const isUpdate = Boolean(generatedCode)
     setInput('')
     setIsGenerating(true)
 
-    axios.post('http://localhost:5000/api/generate', {
+    api.post('/generate', {
       prompt: currentPrompt,
       existingCode: generatedCode || null,
       images: uploadedImages
-    }, {
-      headers: { Authorization: `Bearer ${token}` }
     })
       .then((response) => {
         pushToHistory(response.data.code)
@@ -196,20 +211,25 @@ function EditorPage() {
 
         const aiMessage = {
           role: 'assistant',
-          content: generatedCode 
+          content: isUpdate
             ? 'I have updated your website with the requested changes!'
             : 'I have created your website! You can now preview it and request any changes.'
         }
         setMessages(prev => [...prev, aiMessage])
-        setIsGenerating(false)
+        setUploadedImages([])
         refreshUser()
       })
       .catch((error) => {
         console.error(error)
+        if (error.response?.status === 401) {
+          navigate('/auth')
+          return
+        }
         const errorMsg = error.response?.data?.message || 'Sorry, something went wrong. Please try again!'
         setMessages(prev => [...prev, { role: 'assistant', content: errorMsg }])
-        setIsGenerating(false)
+        refreshUser()
       })
+      .finally(() => setIsGenerating(false))
   }
 
   const handleSave = async () => {
@@ -227,17 +247,17 @@ function EditorPage() {
 
     try {
       if (projectId) {
-        await axios.put(
-          `http://localhost:5000/api/projects/${projectId}`,
-          { code: generatedCode, prompt: websiteDescription },
-          { headers: { Authorization: `Bearer ${token}` } }
-        )
+        await api.put(`/projects/${projectId}`, {
+          code: generatedCode,
+          prompt: websiteDescription,
+          title: websiteTitle
+        })
       } else {
-        const response = await axios.post(
-          'http://localhost:5000/api/projects',
-          { title: websiteTitle, prompt: websiteDescription, code: generatedCode },
-          { headers: { Authorization: `Bearer ${token}` } }
-        )
+        const response = await api.post('/projects', {
+          title: websiteTitle,
+          prompt: websiteDescription,
+          code: generatedCode
+        })
         setProjectId(response.data._id)
       }
 
@@ -246,10 +266,10 @@ function EditorPage() {
 
     } catch (error) {
       console.error(error)
-      alert('Error saving project')
+      alert(error.response?.data?.message || 'Error saving project')
+    } finally {
+      setIsSaving(false)
     }
-
-    setIsSaving(false)
   }
 
   const handleDownload = () => {
@@ -262,7 +282,7 @@ function EditorPage() {
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = 'website.html'
+    link.download = `${(websiteTitle || 'website').trim().replace(/\s+/g, '-').toLowerCase()}.html`
     link.click()
     URL.revokeObjectURL(url)
   }
@@ -275,7 +295,8 @@ function EditorPage() {
 
     const blob = new Blob([generatedCode], { type: 'text/html' })
     const url = URL.createObjectURL(blob)
-    window.open(url, '_blank')
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
 
   const handlePublish = async () => {
@@ -290,16 +311,11 @@ function EditorPage() {
     }
 
     try {
-      await axios.put(
-        `http://localhost:5000/api/projects/${projectId}/publish`,
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      )
+      await api.put(`/projects/${projectId}/publish`)
       alert('Project published successfully! It will now show in Community.')
-
     } catch (error) {
       console.error(error)
-      alert('Error publishing project')
+      alert(error.response?.data?.message || 'Error publishing project')
     }
   }
 
@@ -331,7 +347,7 @@ function EditorPage() {
     <div className="h-screen bg-gray-950 flex flex-col">
 
       {/* TOP NAVBAR */}
-      <div className="flex items-center justify-between px-6 py-3 bg-gray-900 border-b border-gray-800">
+      <div className="flex items-center justify-between px-6 py-3 bg-gray-900 border-b border-gray-800 z-50 relative">
         
         <div className="flex items-center gap-3">
           <Link 
@@ -344,7 +360,7 @@ function EditorPage() {
                 }
               }
             }}
-            className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-sm"
+            className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold text-sm flex-shrink-0"
           >
             W
           </Link>
@@ -356,7 +372,11 @@ function EditorPage() {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setIsEditMode(!isEditMode)}
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              setIsEditMode(!isEditMode)
+            }}
             className={`flex items-center gap-2 px-3 py-2 rounded-lg transition text-sm ${
               isEditMode ? 'bg-green-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-white'
             }`}
@@ -365,6 +385,7 @@ function EditorPage() {
           </button>
 
           <button
+            type="button"
             onClick={handleUndo}
             disabled={historyIndex <= 0}
             className="p-2 rounded-lg transition text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
@@ -372,6 +393,7 @@ function EditorPage() {
             <Undo2 className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={handleRedo}
             disabled={historyIndex >= history.length - 1}
             className="p-2 rounded-lg transition text-gray-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
@@ -380,6 +402,7 @@ function EditorPage() {
           </button>
 
           <button
+            type="button"
             onClick={() => setShowCode(!showCode)}
             className={`flex items-center gap-2 px-3 py-2 rounded-lg transition text-sm ${
               showCode ? 'bg-blue-600 text-white' : 'bg-gray-800 text-gray-400 hover:text-white'
@@ -390,18 +413,21 @@ function EditorPage() {
           </button>
 
           <button
+            type="button"
             onClick={() => handleDeviceChange('desktop')}
             className={`p-2 rounded-lg transition ${device === 'desktop' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
           >
             <Monitor className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={() => handleDeviceChange('tablet')}
             className={`p-2 rounded-lg transition ${device === 'tablet' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
           >
             <Tablet className="w-4 h-4" />
           </button>
           <button
+            type="button"
             onClick={() => handleDeviceChange('mobile')}
             className={`p-2 rounded-lg transition ${device === 'mobile' ? 'bg-blue-600 text-white' : 'text-gray-400 hover:text-white'}`}
           >
@@ -411,6 +437,7 @@ function EditorPage() {
 
         <div className="flex items-center gap-2">
           <button 
+            type="button"
             onClick={handleSave}
             className="flex items-center gap-2 text-gray-400 hover:text-white px-3 py-2 rounded-lg transition"
           >
@@ -418,6 +445,7 @@ function EditorPage() {
             {isSaving ? 'Saving...' : 'Save'}
           </button>
           <button 
+            type="button"
             onClick={handlePreview}
             className="flex items-center gap-2 text-gray-400 hover:text-white px-3 py-2 rounded-lg transition"
           >
@@ -425,6 +453,7 @@ function EditorPage() {
             Preview
           </button>
           <button 
+            type="button"
             onClick={handleDownload}
             className="flex items-center gap-2 bg-gray-800 hover:bg-gray-700 text-white px-3 py-2 rounded-lg transition"
           >
@@ -432,6 +461,7 @@ function EditorPage() {
             Download
           </button>
           <button 
+            type="button"
             onClick={handlePublish}
             className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg transition"
           >
@@ -466,7 +496,7 @@ function EditorPage() {
 
             {isGenerating && (
               <div className="flex justify-start">
-                <div className="bg-gray-800 text-gray-300 px-4 py-2 rounded-2xl text-sm">
+                <div className="bg-gray-800 text-gray-300 px-4 py-2 rounded-2xl text-sm animate-pulse">
                   Generating your website...
                 </div>
               </div>
@@ -477,8 +507,9 @@ function EditorPage() {
             <div className="flex flex-wrap gap-2 px-4 pb-2">
               {uploadedImages.map((img, i) => (
                 <div key={i} className="relative">
-                  <img src={img.url} className="w-12 h-12 rounded object-cover" />
+                  <img src={img.url} className="w-12 h-12 rounded object-cover" alt="upload" />
                   <button
+                    type="button"
                     onClick={() => removeImage(i)}
                     className="absolute -top-1 -right-1 bg-red-500 text-white rounded-full w-4 h-4 text-xs flex items-center justify-center"
                   >
@@ -491,7 +522,7 @@ function EditorPage() {
 
           <div className="p-4 border-t border-gray-800">
             <div className="flex items-center gap-2 bg-gray-800 rounded-xl px-3 py-2">
-              <label className="cursor-pointer text-gray-400 hover:text-white transition">
+              <label className="cursor-pointer text-gray-400 hover:text-white transition flex-shrink-0">
                 <ImagePlus className="w-4 h-4" />
                 <input type="file" accept="image/*" multiple hidden onChange={handleImageUpload} />
               </label>
@@ -509,8 +540,11 @@ function EditorPage() {
                 rows={2}
               />
               <button
+                type="button"
                 onClick={handleSend}
-                className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-lg transition"
+                disabled={isGenerating}
+                aria-label="Send"
+                className="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded-lg transition flex-shrink-0 disabled:opacity-50"
               >
                 <Send className="w-4 h-4" />
               </button>
@@ -519,26 +553,32 @@ function EditorPage() {
 
         </div>
 
-        {/* MIDDLE - Preview */}
-        <div className="flex-1 bg-gray-950 flex items-center justify-center overflow-auto">
-          {generatedCode ? (
-            <div className={`${getDeviceWidth()} h-full transition-all duration-300`}>
-              <iframe
-                srcDoc={getPreviewCode()}
-                className="w-full h-full border-0"
-                title="preview"
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center text-center">
-              <div className="w-16 h-16 bg-gray-800 rounded-2xl flex items-center justify-center mb-4">
-                <Globe className="w-8 h-8 text-gray-600" />
-              </div>
-              <p className="text-gray-400 text-lg font-medium">No website generated yet</p>
-              <p className="text-gray-600 text-sm mt-1">Describe your website in the chat to get started!</p>
-            </div>
-          )}
-        </div>
+       {/* MIDDLE - Preview */}
+<div className="flex-1 bg-gray-950 flex items-center justify-center overflow-auto relative">
+  {generatedCode ? (
+    <div className={`${getDeviceWidth()} h-full transition-all duration-300 relative`}>
+      {!isEditMode && (
+        <div className="absolute inset-0 z-10" />
+      )}
+      {/* No allow-same-origin: generated code must not reach the app's storage or token. */}
+      <iframe
+        ref={iframeRef}
+        srcDoc={getPreviewCode()}
+        className="w-full h-full border-0 bg-white"
+        title="preview"
+        sandbox="allow-scripts allow-modals"
+      />
+    </div>
+  ) : (
+    <div className="flex flex-col items-center justify-center text-center">
+      <div className="w-16 h-16 bg-gray-800 rounded-2xl flex items-center justify-center mb-4">
+        <Globe className="w-8 h-8 text-gray-600" />
+      </div>
+      <p className="text-gray-400 text-lg font-medium">No website generated yet</p>
+      <p className="text-gray-600 text-sm mt-1">Describe your website in the chat to get started!</p>
+    </div>
+  )}
+</div>
 
         {/* RIGHT - Code Panel */}
         {showCode && (
@@ -546,6 +586,7 @@ function EditorPage() {
             <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800">
               <h3 className="text-white text-sm font-medium">Source Code</h3>
               <button
+                type="button"
                 onClick={() => setShowCode(false)}
                 className="text-gray-400 hover:text-white transition"
               >

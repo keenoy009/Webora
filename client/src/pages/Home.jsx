@@ -11,7 +11,7 @@ function Home() {
 
   useEffect(() => {
     refreshUser()
-  }, [])
+  }, [refreshUser])
 
   const handleGenerate = () => {
     if (!prompt.trim()) return
@@ -35,7 +35,7 @@ function Home() {
           </p>
         )}
 
-        <h1 className="text-6xl font-bold text-white leading-tight mb-4">
+        <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-white leading-tight mb-4">
           Turn thoughts into
           <span className="text-blue-500"> websites </span>
           instantly.
@@ -69,7 +69,7 @@ function Home() {
           </div>
         </div>
 
-        <div className="flex items-center gap-10 mt-16 opacity-40">
+        <div className="flex flex-wrap items-center justify-center gap-6 sm:gap-10 mt-16 opacity-40">
           <span className="text-white font-semibold">Framer</span>
           <span className="text-white font-semibold">Shopify</span>
           <span className="text-white font-semibold">Microsoft</span>

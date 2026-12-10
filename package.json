@@ -1,0 +1,16 @@
+{
+  "name": "webora",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Webora: an AI website builder built with the MERN stack",
+  "scripts": {
+    "install:all": "npm install --prefix server && npm install --prefix client",
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "build": "npm ci --prefix server --omit=dev && npm ci --prefix client --include=dev && npm run build --prefix client",
+    "start": "npm start --prefix server"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

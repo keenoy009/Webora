@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Zap } from 'lucide-react'
-import axios from 'axios'
+import api from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 
 function AuthPage() {
@@ -15,26 +15,27 @@ function AuthPage() {
   const { login } = useAuth()
   const navigate = useNavigate()
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (e) => {
+    e.preventDefault()
     setError('')
     setLoading(true)
 
     try {
-      const endpoint = isLogin ? '/api/auth/login' : '/api/auth/signup'
+      const endpoint = isLogin ? '/auth/login' : '/auth/signup'
       const payload = isLogin 
         ? { email, password } 
         : { name, email, password }
 
-      const response = await axios.post(`http://localhost:5000${endpoint}`, payload)
+      const response = await api.post(endpoint, payload)
 
       login(response.data.user, response.data.token)
       navigate('/')
 
     } catch (err) {
       setError(err.response?.data?.message || 'Something went wrong')
+    } finally {
+      setLoading(false)
     }
-
-    setLoading(false)
   }
 
   return (
@@ -60,13 +61,15 @@ function AuthPage() {
           </div>
         )}
 
-        <div className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
 
           {!isLogin && (
             <div>
               <label className="text-gray-400 text-sm mb-1 block">Name</label>
               <input
                 type="text"
+              required
+              autoComplete="name"
                 placeholder="John Doe"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -79,6 +82,8 @@ function AuthPage() {
             <label className="text-gray-400 text-sm mb-1 block">Email</label>
             <input
               type="email"
+              required
+              autoComplete="email"
               placeholder="john@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -90,6 +95,9 @@ function AuthPage() {
             <label className="text-gray-400 text-sm mb-1 block">Password</label>
             <input
               type="password"
+              required
+              minLength={6}
+              autoComplete={isLogin ? 'current-password' : 'new-password'}
               placeholder="••••••••"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -98,19 +106,20 @@ function AuthPage() {
           </div>
 
           <button
-            onClick={handleSubmit}
+            type="submit"
             disabled={loading}
             className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2 rounded-lg transition font-medium mt-2 disabled:opacity-50"
           >
             {loading ? 'Please wait...' : isLogin ? 'Sign In' : 'Create Account'}
           </button>
 
-        </div>
+        </form>
 
         <p className="text-gray-400 text-sm text-center mt-6">
           {isLogin ? "Don't have an account? " : "Already have an account? "}
           <button
-            onClick={() => setIsLogin(!isLogin)}
+            type="button"
+            onClick={() => { setIsLogin(!isLogin); setError('') }}
             className="text-blue-500 hover:text-blue-400 transition"
           >
             {isLogin ? 'Sign Up' : 'Sign In'}

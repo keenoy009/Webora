@@ -1,16 +1,14 @@
 # Dependencies
 node_modules/
-client/node_modules/
-server/node_modules/
 
-# Environment variables (IMPORTANT - contains secrets!)
+# Environment variables (contain secrets)
 .env
-server/.env
-client/.env
+.env.*
+!.env.example
 
 # Build outputs
-client/dist/
-client/build/
+dist/
+build/
 
 # Logs
 *.log
@@ -21,7 +19,8 @@ npm-debug.log*
 Thumbs.db
 
 # Editor files
-.vscode/
+.vscode/*
+!.vscode/extensions.json
 .idea/
 
 # Misc

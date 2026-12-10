@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import Navbar from '../components/Navbar'
 import { useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api from '../lib/api'
 
 function CommunityPage() {
   const navigate = useNavigate()
@@ -9,18 +9,11 @@ function CommunityPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchPublishedProjects()
+    api.get('/community')
+      .then((response) => setProjects(response.data))
+      .catch((error) => console.error(error))
+      .finally(() => setLoading(false))
   }, [])
-
-  const fetchPublishedProjects = async () => {
-    try {
-      const response = await axios.get('http://localhost:5000/api/community')
-      setProjects(response.data)
-    } catch (error) {
-      console.error(error)
-    }
-    setLoading(false)
-  }
 
   return (
     <div className="min-h-screen bg-gray-950 flex flex-col">
@@ -45,6 +38,9 @@ function CommunityPage() {
                 <div className="h-40 bg-gray-800 overflow-hidden relative">
                   <iframe
                     srcDoc={project.code}
+                    sandbox="allow-scripts"
+                    loading="lazy"
+                    tabIndex={-1}
                     className="w-[400%] h-[400%] scale-[0.25] origin-top-left pointer-events-none"
                     title={project.title}
                   />
@@ -57,8 +53,6 @@ function CommunityPage() {
                       Website
                     </span>
                   </div>
-
-                 
 
                   <div className="flex items-center justify-between">
                     <span className="text-gray-600 text-xs">

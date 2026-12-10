@@ -56,9 +56,9 @@ function PricingPage() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {plans.map((plan, index) => (
+          {plans.map((plan) => (
             <div
-              key={index}
+              key={plan.name}
               className={`rounded-2xl p-8 border flex flex-col gap-6 ${
                 plan.highlighted
                   ? 'bg-blue-600 border-blue-500'
@@ -76,8 +76,8 @@ function PricingPage() {
               </div>
 
               <ul className="flex flex-col gap-3">
-                {plan.features.map((feature, i) => (
-                  <li key={i} className="flex items-center gap-2">
+                {plan.features.map((feature) => (
+                  <li key={feature} className="flex items-center gap-2">
                     <Check className={`w-4 h-4 ${plan.highlighted ? 'text-white' : 'text-blue-500'}`} />
                     <span className={`text-sm ${plan.highlighted ? 'text-white' : 'text-gray-300'}`}>
                       {feature}
@@ -101,7 +101,7 @@ function PricingPage() {
         </div>
 
         <p className="text-center text-gray-500 text-sm mt-8">
-          Project Creation / Revision consume 5 credits. You can purchase more credits to create more projects.
+          Each project creation or revision uses 1 credit. You can purchase more credits to create more projects.
         </p>
 
       </div>

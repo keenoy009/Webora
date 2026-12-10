@@ -7,4 +7,10 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  server: {
+    // Forward API calls to the Express server during development.
+    proxy: {
+      '/api': 'http://localhost:5000',
+    },
+  },
 })

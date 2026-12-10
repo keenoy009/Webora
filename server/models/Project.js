@@ -26,4 +26,7 @@ const projectSchema = new mongoose.Schema({
   timestamps: true
 })
 
+projectSchema.index({ user: 1, createdAt: -1 })
+projectSchema.index({ isPublished: 1, createdAt: -1 })
+
 module.exports = mongoose.model('Project', projectSchema)

@@ -3,7 +3,7 @@ import Navbar from '../components/Navbar'
 import { Plus, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import axios from 'axios'
+import api from '../lib/api'
 
 function ProjectsPage() {
   const navigate = useNavigate()
@@ -12,26 +12,22 @@ function ProjectsPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchProjects()
-  }, [])
-
-  const fetchProjects = async () => {
-    try {
-      const response = await axios.get('http://localhost:5000/api/projects', {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      setProjects(response.data)
-    } catch (error) {
-      console.error(error)
+    if (!token) {
+      navigate('/auth')
+      return
     }
-    setLoading(false)
-  }
+
+    api.get('/projects')
+      .then((response) => setProjects(response.data))
+      .catch((error) => console.error(error))
+      .finally(() => setLoading(false))
+  }, [token, navigate])
 
   const handleDelete = async (id) => {
+    if (!window.confirm('Delete this project? This cannot be undone.')) return
+
     try {
-      await axios.delete(`http://localhost:5000/api/projects/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
+      await api.delete(`/projects/${id}`)
       setProjects(prev => prev.filter(p => p._id !== id))
     } catch (error) {
       console.error(error)
@@ -67,11 +63,14 @@ function ProjectsPage() {
                 className="bg-gray-900 border border-gray-800 rounded-2xl overflow-hidden hover:border-blue-500 transition cursor-pointer"
               >
                 <div
-                  onClick={() => navigate('/editor', { state: { projectId: project._id, prompt: project.prompt, code: project.code } })}
+                  onClick={() => navigate('/editor', { state: { projectId: project._id, title: project.title, code: project.code } })}
                   className="h-40 bg-gray-800 overflow-hidden relative"
                 >
                   <iframe
                     srcDoc={project.code}
+                    sandbox="allow-scripts"
+                    loading="lazy"
+                    tabIndex={-1}
                     className="w-[400%] h-[400%] scale-[0.25] origin-top-left pointer-events-none"
                     title={project.title}
                   />
@@ -79,13 +78,14 @@ function ProjectsPage() {
 
                 <div className="p-4">
                   <h3 className="text-white font-medium mb-1 capitalize">{project.title}</h3>
-                  
 
                   <div className="flex items-center justify-between">
                     <span className="text-gray-600 text-xs">
                       {new Date(project.createdAt).toLocaleDateString()}
                     </span>
-                    <button 
+                    <button
+                      type="button"
+                      aria-label="Delete project"
                       onClick={() => handleDelete(project._id)}
                       className="text-gray-400 hover:text-red-500 transition"
                     >
