@@ -23,6 +23,7 @@ Webora is an AI-powered website builder built with the MERN stack. Describe your
 - Undo / redo history, desktop / tablet / mobile previews inside a browser frame
 - Source code panel with copy button, HTML download, open in new tab
 - Editable project title, save status indicator, `Ctrl+S` to save, local draft recovery
+- **Version history**: a snapshot on every save (last 25), preview any version and restore it in one click
 
 **Publishing & community**
 - One-click publish / unpublish with a **public share link** (`/s/:id`) served in a CSP sandbox
@@ -33,10 +34,21 @@ Webora is an AI-powered website builder built with the MERN stack. Describe your
 - Stats (projects, published, total views, credits), search and filters
 - Live thumbnails, duplicate, publish toggle, share link, delete
 
+**Billing & credits**
+- 15 free trial credits on signup, 1 credit per AI generation or edit, refunded automatically on failure or stop
+- When the trial runs out, an in-app paywall offers one-time **credit packs** (Starter, Pro, Business) paid through **Stripe Checkout**
+- Server-side prices, signed Stripe webhooks, and idempotent fulfilment, so credits are granted exactly once
+- Append-only credit ledger: every credit added or spent is listed on the Billing page with the running balance
+
+**Account**
+- Account page with profile, billing (balance, usage, payment history, credit activity) and security tabs
+- Change password, delete account (with password and typed confirmation)
+- Redesigned sign-in / sign-up with password strength meter and Caps Lock warning
+
 **Platform**
-- Credits: 15 free on signup, 1 per generation, refunded automatically on failure or stop
-- JWT auth with bcrypt, rate-limited login/signup, one generation per user at a time
-- Owners-only access to private projects; gzip compression and long-term asset caching
+- JWT auth with bcrypt (8+ character passwords), rate-limited login/signup and generation, one generation per user at a time
+- Owners-only access to private projects; Helmet security headers; clean JSON errors; graceful shutdown
+- gzip compression and long-term asset caching
 
 ## Tech stack
 
@@ -62,7 +74,7 @@ Webora/
 │       └── editorScript.js # Script injected into the preview for in-place editing
 ├── server/                 # Express API
 │   ├── controllers/        # Auth, generation, projects
-│   ├── services/           # AI model chain, streaming and fallback
+│   ├── services/           # AI model chain, credits ledger, Stripe billing
 │   ├── middleware/         # JWT auth, credit checks, rate limiting
 │   ├── models/             # User, Project
 │   ├── routes/
@@ -119,6 +131,9 @@ Webora/
 | `OPENROUTER_API_KEY` | server | yes      | OpenRouter API key                                                 |
 | `PORT`               | server | no       | Port for the API (default `5000`)                                  |
 | `AI_MODELS`          | server | no       | Comma-separated OpenRouter model ids to try in order (defaults to a built-in list of free models) |
+| `STRIPE_SECRET_KEY`  | server | no       | Stripe secret key (`sk_test_...` or `sk_live_...`). Payments are disabled until it is set |
+| `STRIPE_WEBHOOK_SECRET` | server | no    | Signing secret of the Stripe webhook endpoint (`whsec_...`)          |
+| `APP_URL`            | server | no       | Public URL used for Stripe redirect links (defaults to the request host) |
 | `CLIENT_URL`         | server | no       | Comma-separated CORS origins, only if the client is hosted elsewhere |
 | `VITE_API_URL`       | client | no       | API origin, only if the API is hosted on a different domain        |
 
@@ -130,6 +145,15 @@ The app deploys as one Render web service: Express serves the API under `/api` a
 2. In Render, choose **New → Blueprint** and select the repository. Render reads `render.yaml`.
 3. Enter `MONGODB_URI` and `OPENROUTER_API_KEY` when prompted (`JWT_SECRET` is generated automatically).
 4. In MongoDB Atlas, under **Network Access**, allow connections from `0.0.0.0/0` so Render can reach the database.
+
+### Enabling payments (Stripe)
+
+1. Create a Stripe account and copy the **secret key** from *Developers → API keys* (start with a test key, `sk_test_...`).
+2. In *Developers → Webhooks*, add the endpoint `https://<your-app>/api/billing/webhook` with the events `checkout.session.completed` and `checkout.session.async_payment_succeeded`, then copy its **signing secret** (`whsec_...`).
+3. In Render, set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` under *Environment*, then redeploy.
+4. In test mode, pay with card `4242 4242 4242 4242`, any future expiry date and any CVC. Switch to live keys when you are ready to take real payments.
+
+Credit pack prices are defined in `server/services/billingService.js`.
 
 To set it up manually instead, create a **Web Service** with:
 
@@ -144,6 +168,9 @@ To set it up manually instead, create a **Web Service** with:
 | POST   | `/api/auth/signup`          | no   | Create an account                |
 | POST   | `/api/auth/login`           | no   | Log in                           |
 | GET    | `/api/auth/me`              | yes  | Current user and credits         |
+| PUT    | `/api/auth/profile`         | yes  | Update display name              |
+| PUT    | `/api/auth/password`        | yes  | Change password                  |
+| DELETE | `/api/auth/account`         | yes  | Delete account and its projects  |
 | POST   | `/api/generate`             | yes  | Generate or update a website (server-sent event stream) |
 | GET    | `/api/projects`             | yes  | List your projects               |
 | POST   | `/api/projects`             | yes  | Save a project                   |
@@ -152,6 +179,14 @@ To set it up manually instead, create a **Web Service** with:
 | PUT    | `/api/projects/:id/publish` | yes  | Publish your project             |
 | PUT    | `/api/projects/:id/unpublish` | yes | Unpublish your project         |
 | POST   | `/api/projects/:id/duplicate` | yes | Duplicate yours or remix a published one |
+| GET    | `/api/projects/:id/versions` | yes | List saved versions              |
+| GET    | `/api/projects/:id/versions/:versionId` | yes | Get one version's code |
+| POST   | `/api/projects/:id/versions/:versionId/restore` | yes | Restore a version |
+| GET    | `/api/billing/config`       | no   | Credit packs and whether payments are enabled |
+| POST   | `/api/billing/checkout`     | yes  | Start a Stripe Checkout session for a pack |
+| GET    | `/api/billing/verify`       | yes  | Confirm a completed checkout and grant credits |
+| GET    | `/api/billing/history`      | yes  | Payments and credit ledger       |
+| POST   | `/api/billing/webhook`      | Stripe signature | Stripe webhook receiver |
 | DELETE | `/api/projects/:id`         | yes  | Delete your project              |
 | GET    | `/api/community`            | no   | List published projects (`?q=` search, `?sort=popular`) |
 | GET    | `/s/:id`                    | no   | Public page for a published site |

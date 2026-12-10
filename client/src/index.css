@@ -58,3 +58,28 @@ body {
 ::-webkit-scrollbar-thumb { background: #2a3245; border-radius: 9999px; }
 ::-webkit-scrollbar-thumb:hover { background: #3a4560; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Auth page */
+@keyframes aurora {
+  0%, 100% { transform: translate(0, 0) scale(1); }
+  33% { transform: translate(8%, 6%) scale(1.08); }
+  66% { transform: translate(-6%, 4%) scale(0.95); }
+}
+.auth-aurora { animation: aurora 18s ease-in-out infinite; }
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.auth-float { animation: float 5s ease-in-out infinite; }
+
+@keyframes typeLine {
+  from { max-width: 0; opacity: 0.4; }
+  to { max-width: 100%; opacity: 1; }
+}
+.auth-type-line { max-width: 0; animation: typeLine 1.2s steps(36) forwards; }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-aurora, .auth-float, .text-shimmer { animation: none; }
+  .auth-type-line { animation: none; max-width: 100%; }
+}

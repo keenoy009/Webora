@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useLocation, useNavigate, Link } from 'react-router-dom'
 import {
   Send, Save, Download, Eye, Globe, Monitor, Tablet, Smartphone, Code, X, Undo2, Redo2,
-  ImagePlus, Square, Copy, Link2, PencilLine, Sparkles, Loader2, EyeOff, Zap, Lock, RotateCw
+  ImagePlus, Square, Copy, Link2, PencilLine, Sparkles, Loader2, EyeOff, Zap, Lock, RotateCw, History, ExternalLink
 } from 'lucide-react'
 import api from '../lib/api'
 import { streamGeneration } from '../lib/generate'
@@ -11,6 +11,7 @@ import { STYLE_PRESETS, shareUrl } from '../lib/constants'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
 import { editorScript } from '../editorScript'
+import PaywallModal from '../components/PaywallModal'
 
 const MAX_HISTORY = 30
 const MAX_IMAGES = 6
@@ -118,7 +119,7 @@ function EditorPage() {
   const location = useLocation()
   const [initial] = useState(() => getInitialState(location.state))
 
-  const { token, refreshUser } = useAuth()
+  const { token, user, refreshUser } = useAuth()
   const toast = useToast()
   const navigate = useNavigate()
 
@@ -138,6 +139,10 @@ function EditorPage() {
   )
   const [isEditMode, setIsEditMode] = useState(false)
   const [showCode, setShowCode] = useState(false)
+  const [showPaywall, setShowPaywall] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
+  const [versions, setVersions] = useState(null)
+  const [restoringId, setRestoringId] = useState(null)
   const [websiteTitle, setWebsiteTitle] = useState(initial.title)
   const [websiteDescription, setWebsiteDescription] = useState(initial.description)
   const [uploadedImages, setUploadedImages] = useState([])
@@ -268,6 +273,11 @@ function EditorPage() {
       return
     }
 
+    if (user && (user.credits ?? 0) < 1) {
+      setShowPaywall(true)
+      return
+    }
+
     const isUpdate = Boolean(generatedCode)
     addMessage('user', prompt)
     setInput('')
@@ -303,6 +313,9 @@ function EditorPage() {
     } catch (error) {
       if (controller.signal.aborted) {
         addMessage('assistant', 'Generation stopped. Your credit has been refunded.')
+      } else if (error.status === 402) {
+        addMessage('assistant', 'You have used all your credits. Top up to keep building. Your work so far is safe.')
+        setShowPaywall(true)
       } else if (error.status === 401) {
         toast.error('Your session expired. Please sign in again.')
         navigate('/auth')
@@ -315,7 +328,7 @@ function EditorPage() {
       setStreamText('')
       refreshUser()
     }
-  }, [isGenerating, token, generatedCode, uploadedImages, style, navigate, toast, pushToHistory, refreshUser])
+  }, [isGenerating, token, user, generatedCode, uploadedImages, style, navigate, toast, pushToHistory, refreshUser])
 
   // Navigation state is single-use: clear it so a page refresh restores the
   // saved draft instead of re-running the original prompt (and spending a credit).
@@ -428,6 +441,58 @@ function EditorPage() {
     }
   }
 
+  const loadVersions = useCallback(async () => {
+    if (!projectId) return
+    setVersions(null)
+    try {
+      const { data } = await api.get(`/projects/${projectId}/versions`)
+      setVersions(data)
+    } catch {
+      setVersions([])
+      toast.error('Could not load version history')
+    }
+  }, [projectId, toast])
+
+  const toggleHistory = () => {
+    if (!projectId) {
+      toast.info('Save your project to start tracking versions.')
+      return
+    }
+    const next = !showHistory
+    setShowHistory(next)
+    if (next) {
+      setShowCode(false)
+      loadVersions()
+    }
+  }
+
+  const previewVersion = async (versionId) => {
+    try {
+      const { data } = await api.get(`/projects/${projectId}/versions/${versionId}`)
+      const url = URL.createObjectURL(new Blob([data.code], { type: 'text/html' }))
+      window.open(url, '_blank', 'noopener')
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch {
+      toast.error('Could not open that version')
+    }
+  }
+
+  const restoreVersion = async (versionId) => {
+    if (hasUnsavedChanges && !window.confirm('You have unsaved changes. Restore this version anyway?')) return
+    setRestoringId(versionId)
+    try {
+      const { data } = await api.post(`/projects/${projectId}/versions/${versionId}/restore`)
+      pushToHistory(data.code)
+      setSavedSnapshot({ code: data.code, title: websiteTitle })
+      toast.success('Version restored')
+      loadVersions()
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not restore version')
+    } finally {
+      setRestoringId(null)
+    }
+  }
+
   const handleDeviceChange = (newDevice) => {
     document.activeElement?.blur()
     setDevice(newDevice)
@@ -512,13 +577,24 @@ function EditorPage() {
           </button>
           <button
             type="button"
-            onClick={() => setShowCode(!showCode)}
+            onClick={() => { setShowCode(!showCode); setShowHistory(false) }}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition text-sm ${
               showCode ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'
             }`}
           >
             <Code className="w-4 h-4" />
             Code
+          </button>
+          <button
+            type="button"
+            onClick={toggleHistory}
+            title="Version history"
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition text-sm ${
+              showHistory ? 'bg-gray-700 text-white' : 'text-gray-400 hover:text-white hover:bg-gray-800'
+            }`}
+          >
+            <History className="w-4 h-4" />
+            <span className="hidden xl:inline">History</span>
           </button>
           {[['desktop', Monitor], ['tablet', Tablet], ['mobile', Smartphone]].map(([name, Icon]) => (
             <button
@@ -758,6 +834,57 @@ function EditorPage() {
           )}
         </div>
 
+        {/* VERSION HISTORY */}
+        {showHistory && (
+          <div className="w-80 bg-gray-900/60 border-l border-gray-800/80 flex flex-col animate-fade-in">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-gray-800">
+              <div>
+                <h3 className="text-white text-sm font-medium">Version history</h3>
+                <p className="text-[11px] text-gray-500">A snapshot is kept every time you save (last 25)</p>
+              </div>
+              <button type="button" onClick={() => setShowHistory(false)} className="text-gray-400 hover:text-white transition" title="Close">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3">
+              {!versions ? (
+                <div className="space-y-2">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 rounded-xl bg-gray-800/40 animate-pulse" />)}</div>
+              ) : versions.length === 0 ? (
+                <p className="text-sm text-gray-500 p-2">No saved versions yet.</p>
+              ) : (
+                <ol className="relative border-l border-gray-800 ml-2">
+                  {versions.map((v, i) => (
+                    <li key={v._id} className="ml-4 mb-3">
+                      <span className={`absolute -left-[5px] mt-4 w-2.5 h-2.5 rounded-full ${i === 0 ? 'bg-blue-500 ring-4 ring-blue-500/20' : 'bg-gray-700'}`} />
+                      <div className="rounded-xl border border-gray-800 bg-gray-950/60 p-3 hover:border-gray-700 transition">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm text-white font-medium">
+                            {new Date(v.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                          </p>
+                          {i === 0 && <span className="text-[10px] font-semibold text-blue-300 bg-blue-500/10 rounded-full px-2 py-0.5">Latest</span>}
+                        </div>
+                        <p className="text-[11px] text-gray-500 mt-0.5 truncate">{v.title} · {(v.size / 1024).toFixed(1)} KB</p>
+                        <div className="flex gap-2 mt-2.5">
+                          <button type="button" onClick={() => previewVersion(v._id)}
+                            className="flex items-center gap-1 text-xs text-gray-300 hover:text-white bg-gray-800 hover:bg-gray-700 rounded-md px-2 py-1 transition">
+                            <ExternalLink className="w-3 h-3" /> Preview
+                          </button>
+                          {i !== 0 && (
+                            <button type="button" onClick={() => restoreVersion(v._id)} disabled={restoringId !== null}
+                              className="flex items-center gap-1 text-xs text-white bg-blue-600 hover:bg-blue-500 rounded-md px-2 py-1 transition disabled:opacity-50">
+                              {restoringId === v._id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCw className="w-3 h-3" />} Restore
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* CODE PANEL */}
         {showCode && (
           <div className="w-[480px] max-w-[45vw] bg-gray-900/60 border-l border-gray-800/80 flex flex-col">
@@ -779,6 +906,7 @@ function EditorPage() {
           </div>
         )}
       </div>
+      <PaywallModal open={showPaywall} onClose={() => setShowPaywall(false)} />
     </div>
   )
 }

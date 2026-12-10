@@ -16,3 +16,10 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false
+      # Optional: enables paid credit packs (Stripe Checkout).
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: APP_URL
+        value: https://webora-b1nj.onrender.com

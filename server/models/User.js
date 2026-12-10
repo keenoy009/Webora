@@ -18,7 +18,11 @@ const userSchema = new mongoose.Schema({
   },
   credits: {
     type: Number,
-    default: 15
+    default: 15,
+    min: 0
+  },
+  lastLoginAt: {
+    type: Date
   }
 }, { 
   timestamps: true

@@ -92,14 +92,28 @@ const generateMeta = async (prompt) => {
 // One generation per user at a time.
 const activeUsers = new Set()
 
+// Runs before credits are charged, so bad requests never touch the ledger.
+const validateGeneration = (req, res, next) => {
+  const { prompt, images } = req.body || {}
+  if (typeof prompt !== 'string' || !prompt.trim()) {
+    return res.status(400).json({ message: 'Prompt is required' })
+  }
+  if (prompt.length > 4000) {
+    return res.status(400).json({ message: 'Prompt is too long (4,000 characters max)' })
+  }
+  if (images !== undefined && (!Array.isArray(images) || images.length > 6)) {
+    return res.status(400).json({ message: 'You can attach up to 6 images' })
+  }
+  if (activeUsers.has(String(req.userId))) {
+    return res.status(409).json({ message: 'A generation is already running. Please wait for it to finish.' })
+  }
+  next()
+}
+
 const generateWebsite = async (req, res) => {
   const { prompt, existingCode, images, style } = req.body
   const userId = String(req.userId)
 
-  if (!prompt || !prompt.trim()) {
-    await refundCredit(req.userId)
-    return res.status(400).json({ message: 'Prompt is required' })
-  }
   if (activeUsers.has(userId)) {
     await refundCredit(req.userId)
     return res.status(409).json({ message: 'A generation is already running. Please wait for it to finish.' })
@@ -207,4 +221,4 @@ const generateWebsite = async (req, res) => {
   }
 }
 
-module.exports = { generateWebsite, STYLE_GUIDES }
+module.exports = { generateWebsite, validateGeneration, STYLE_GUIDES }

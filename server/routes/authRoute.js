@@ -1,6 +1,6 @@
 const express = require('express')
 const router = express.Router()
-const { signup, login, getMe } = require('../controllers/authController')
+const { signup, login, getMe, updateProfile, changePassword, deleteAccount } = require('../controllers/authController')
 const protect = require('../middleware/authMiddleware')
 const requestLimiter = require('../middleware/requestLimiter')
 
@@ -13,5 +13,8 @@ const authLimiter = requestLimiter({
 router.post('/signup', authLimiter, signup)
 router.post('/login', authLimiter, login)
 router.get('/me', protect, getMe)
+router.put('/profile', protect, updateProfile)
+router.put('/password', protect, authLimiter, changePassword)
+router.delete('/account', protect, authLimiter, deleteAccount)
 
 module.exports = router

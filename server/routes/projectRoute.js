@@ -10,7 +10,10 @@ const {
   deleteProject,
   publishProject,
   unpublishProject,
-  duplicateProject
+  duplicateProject,
+  listVersions,
+  getVersion,
+  restoreVersion
 } = require('../controllers/projectController')
 
 router.post('/', protect, createProject)
@@ -21,5 +24,8 @@ router.delete('/:id', protect, deleteProject)
 router.put('/:id/publish', protect, publishProject)
 router.put('/:id/unpublish', protect, unpublishProject)
 router.post('/:id/duplicate', protect, duplicateProject)
+router.get('/:id/versions', protect, listVersions)
+router.get('/:id/versions/:versionId', protect, getVersion)
+router.post('/:id/versions/:versionId/restore', protect, restoreVersion)
 
 module.exports = router

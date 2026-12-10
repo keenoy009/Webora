@@ -1,129 +1,134 @@
-import { useNavigate } from 'react-router-dom'
-import { Check, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Gift, Check, Minus, ChevronDown, ArrowRight } from 'lucide-react'
 import Navbar from '../components/Navbar'
 import Footer from '../components/Footer'
+import CreditPacks from '../components/CreditPacks'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../components/Toast'
 
-const plans = [
-  {
-    name: 'Free',
-    price: '$0',
-    credits: '15 credits',
-    blurb: 'Everything you need to try Webora.',
-    features: ['15 AI generations or edits', 'All six style presets', 'Publish with a share link', 'HTML download'],
-    cta: 'Start for free',
-    free: true,
-  },
-  {
-    name: 'Basic',
-    price: '$5',
-    credits: '100 credits',
-    blurb: 'For side projects and small sites.',
-    features: ['100 AI generations or edits', 'Image uploads', 'Unlimited saved projects', 'Email support'],
-  },
-  {
-    name: 'Pro',
-    price: '$19',
-    credits: '400 credits',
-    blurb: 'For freelancers building client sites.',
-    features: ['400 AI generations or edits', 'Priority model access', 'Unlimited publishing', 'Priority support'],
-    highlighted: true,
-  },
-  {
-    name: 'Enterprise',
-    price: '$49',
-    credits: '1000 credits',
-    blurb: 'For teams and agencies at scale.',
-    features: ['1000 AI generations or edits', 'Everything in Pro', 'Email + chat support', 'Early access to new features'],
-  },
+const COMPARISON = [
+  ['AI website generations & edits', '15 credits', 'From 100 credits'],
+  ['Six design style presets', true, true],
+  ['Live streaming generation', true, true],
+  ['Image uploads', true, true],
+  ['Publish with a share link', true, true],
+  ['Version history & restore', true, true],
+  ['HTML download', true, true],
+  ['Credits never expire', true, true],
+  ['Remix community sites', true, true],
+  ['Lower price per credit on bigger packs', false, true],
 ]
 
+const FAQ = [
+  ['What is a credit?', 'One credit is one AI generation or one AI edit of your site. Editing text by hand, saving, publishing and downloading are always free.'],
+  ['What happens when my free trial runs out?', 'Your projects and published sites stay online. To keep generating with AI, buy any credit pack. Credits are added to your account instantly.'],
+  ['Is this a subscription?', 'No. Credit packs are one-time purchases with no recurring charges, and credits never expire.'],
+  ['Do I get my credit back if a generation fails?', 'Yes. If the AI fails or you press Stop, the credit is refunded automatically. Every change is listed in your billing history.'],
+  ['How are payments processed?', 'Payments are handled by Stripe, a PCI-DSS Level 1 certified provider. Your card details never touch our servers.'],
+]
+
+function Cell({ value }) {
+  if (value === true) return <Check className="w-4 h-4 text-blue-400 mx-auto" />
+  if (value === false) return <Minus className="w-4 h-4 text-gray-700 mx-auto" />
+  return <span className="text-sm text-gray-300">{value}</span>
+}
+
 function PricingPage() {
-  const navigate = useNavigate()
   const { user } = useAuth()
   const toast = useToast()
+  const [params] = useSearchParams()
+  const [open, setOpen] = useState(0)
 
-  const handleClick = (plan) => {
-    if (plan.free) {
-      navigate(user ? '/' : '/auth')
-      return
-    }
-    toast.info(`${plan.name} plan checkout is coming soon. Enjoy your free credits in the meantime!`)
-  }
+  useEffect(() => {
+    if (params.get('checkout') === 'cancelled') toast.info('Checkout cancelled. You have not been charged.')
+  }, [params, toast])
 
   return (
-    <div className="min-h-screen bg-gray-950 flex flex-col">
+    <div className="min-h-screen bg-gray-950">
       <Navbar />
 
-      <div className="relative flex-1">
-        <div className="pointer-events-none absolute -top-40 left-1/2 -translate-x-1/2 w-[900px] h-[500px] rounded-full bg-blue-600/15 blur-3xl" />
-
-        <div className="relative max-w-6xl mx-auto px-6 py-20 w-full">
-          <div className="text-center mb-14">
-            <p className="text-blue-400 text-sm font-medium mb-2">Pricing</p>
-            <h1 className="text-4xl sm:text-5xl font-bold text-white mb-4">Simple, credit-based pricing</h1>
-            <p className="text-gray-400 max-w-xl mx-auto">
-              One credit = one AI generation or edit. Failed or stopped generations are refunded automatically.
-            </p>
-            {user && (
-              <p className="mt-4 inline-flex items-center gap-2 text-sm text-gray-300 bg-gray-900 border border-gray-800 rounded-full px-4 py-1.5">
-                <Sparkles className="w-4 h-4 text-amber-400" /> You have {user.credits} credits
-              </p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
-            {plans.map((plan) => (
-              <div
-                key={plan.name}
-                className={`relative rounded-2xl p-7 border flex flex-col gap-6 ${
-                  plan.highlighted
-                    ? 'bg-gradient-to-b from-blue-600 to-indigo-700 border-blue-500 shadow-2xl shadow-blue-900/40 lg:-translate-y-2'
-                    : 'bg-gray-900/60 border-gray-800'
-                }`}
-              >
-                {plan.highlighted && (
-                  <span className="absolute -top-3 left-1/2 -translate-x-1/2 text-xs font-semibold bg-white text-blue-700 px-3 py-1 rounded-full">
-                    Most popular
-                  </span>
-                )}
-                <div>
-                  <h2 className="text-white font-semibold text-lg">{plan.name}</h2>
-                  <p className={`text-sm mt-1 ${plan.highlighted ? 'text-blue-100' : 'text-gray-500'}`}>{plan.blurb}</p>
-                  <div className="flex items-end gap-2 mt-5">
-                    <span className="text-4xl font-bold text-white">{plan.price}</span>
-                    <span className={`text-sm mb-1 ${plan.highlighted ? 'text-blue-200' : 'text-gray-400'}`}>/ {plan.credits}</span>
-                  </div>
-                </div>
-
-                <ul className="flex flex-col gap-3 flex-1">
-                  {plan.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-2">
-                      <Check className={`w-4 h-4 mt-0.5 flex-shrink-0 ${plan.highlighted ? 'text-white' : 'text-blue-400'}`} />
-                      <span className={`text-sm ${plan.highlighted ? 'text-white' : 'text-gray-300'}`}>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <button
-                  type="button"
-                  onClick={() => handleClick(plan)}
-                  className={`w-full py-2.5 rounded-lg font-medium transition ${
-                    plan.highlighted
-                      ? 'bg-white text-blue-700 hover:bg-blue-50'
-                      : plan.free
-                        ? 'bg-gray-800 hover:bg-gray-700 text-white'
-                        : 'bg-blue-600 hover:bg-blue-700 text-white'
-                  }`}
-                >
-                  {plan.free ? plan.cta : 'Coming soon'}
-                </button>
-              </div>
-            ))}
-          </div>
+      <section className="relative overflow-hidden">
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(59,130,246,0.15),transparent_60%)]" />
+        <div className="relative max-w-6xl mx-auto px-6 pt-20 pb-10 text-center">
+          <p className="text-blue-400 text-sm font-semibold tracking-wide uppercase">Pricing</p>
+          <h1 className="text-4xl sm:text-5xl font-bold text-white tracking-tight mt-3">
+            Start free. Pay only for what you build.
+          </h1>
+          <p className="text-gray-400 mt-4 max-w-xl mx-auto text-lg">
+            Every account starts with 15 free credits. When your trial runs out, top up with a one-time credit pack. No subscriptions.
+          </p>
         </div>
-      </div>
+      </section>
+
+      <section className="max-w-6xl mx-auto px-6">
+        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 rounded-2xl border border-gray-800 bg-gray-900/60 px-6 py-5 mb-12">
+          <div className="flex items-center gap-4">
+            <span className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center">
+              <Gift className="w-5 h-5 text-emerald-300" />
+            </span>
+            <div>
+              <p className="text-white font-semibold">Free trial · 15 credits</p>
+              <p className="text-gray-400 text-sm">Every feature included. No card required.</p>
+            </div>
+          </div>
+          {user ? (
+            <p className="text-sm text-gray-300">
+              You have <span className="text-white font-semibold">{user.credits ?? 0}</span> credits left
+            </p>
+          ) : (
+            <Link to="/auth" state={{ mode: 'signup' }} className="flex items-center gap-1.5 text-sm font-semibold bg-white text-gray-900 hover:bg-gray-200 px-4 py-2 rounded-lg transition">
+              Start free <ArrowRight className="w-4 h-4" />
+            </Link>
+          )}
+        </div>
+
+        <CreditPacks />
+      </section>
+
+      <section className="max-w-4xl mx-auto px-6 mt-24">
+        <h2 className="text-2xl font-bold text-white text-center tracking-tight">Compare plans</h2>
+        <div className="mt-8 overflow-hidden rounded-2xl border border-gray-800">
+          <table className="w-full text-left">
+            <thead className="bg-gray-900/80">
+              <tr>
+                <th className="px-5 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wide">Feature</th>
+                <th className="px-5 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wide text-center">Free trial</th>
+                <th className="px-5 py-3 text-xs font-semibold text-gray-400 uppercase tracking-wide text-center">Credit packs</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-800/80">
+              {COMPARISON.map(([label, free, paid]) => (
+                <tr key={label} className="hover:bg-gray-900/40">
+                  <td className="px-5 py-3 text-sm text-gray-300">{label}</td>
+                  <td className="px-5 py-3 text-center"><Cell value={free} /></td>
+                  <td className="px-5 py-3 text-center"><Cell value={paid} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="max-w-3xl mx-auto px-6 mt-24 mb-24">
+        <h2 className="text-2xl font-bold text-white text-center tracking-tight">Billing questions</h2>
+        <div className="mt-8 divide-y divide-gray-800 border-y border-gray-800">
+          {FAQ.map(([q, a], i) => (
+            <div key={q}>
+              <button
+                type="button"
+                onClick={() => setOpen(open === i ? -1 : i)}
+                aria-expanded={open === i}
+                className="w-full flex items-center justify-between gap-4 py-4 text-left text-white font-medium"
+              >
+                {q}
+                <ChevronDown className={`w-4 h-4 text-gray-500 transition ${open === i ? 'rotate-180' : ''}`} />
+              </button>
+              {open === i && <p className="pb-4 text-gray-400 text-sm leading-relaxed animate-fade-in">{a}</p>}
+            </div>
+          ))}
+        </div>
+      </section>
 
       <Footer />
     </div>

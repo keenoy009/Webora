@@ -1,6 +1,12 @@
 const User = require('../models/User')
 const bcrypt = require('bcryptjs')
 const jwt = require('jsonwebtoken')
+const Project = require('../models/Project')
+const ProjectVersion = require('../models/ProjectVersion')
+const CreditTransaction = require('../models/CreditTransaction')
+const { recordCredit } = require('../services/creditService')
+
+const MIN_PASSWORD = 8
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
@@ -11,7 +17,8 @@ const toPublicUser = (user) => ({
   id: user._id,
   name: user.name,
   email: user.email,
-  credits: user.credits
+  credits: user.credits,
+  createdAt: user.createdAt
 })
 
 const signup = async (req, res) => {
@@ -25,8 +32,11 @@ const signup = async (req, res) => {
   if (!EMAIL_REGEX.test(email)) {
     return res.status(400).json({ message: 'Please enter a valid email address' })
   }
-  if (password.length < 6) {
-    return res.status(400).json({ message: 'Password must be at least 6 characters' })
+  if (name.length > 60) {
+    return res.status(400).json({ message: 'Name must be 60 characters or fewer' })
+  }
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD) {
+    return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD} characters` })
   }
 
   try {
@@ -37,6 +47,7 @@ const signup = async (req, res) => {
 
     const hashedPassword = await bcrypt.hash(password, 10)
     const newUser = await User.create({ name, email, password: hashedPassword })
+    await recordCredit(newUser._id, newUser.credits, 'signup_bonus', 'Free trial credits', newUser.credits)
 
     res.status(201).json({ token: signToken(newUser._id), user: toPublicUser(newUser) })
   } catch (error) {
@@ -60,7 +71,66 @@ const login = async (req, res) => {
       return res.status(400).json({ message: 'Invalid email or password' })
     }
 
+    User.updateOne({ _id: user._id }, { lastLoginAt: new Date() }).catch(() => {})
     res.json({ token: signToken(user._id), user: toPublicUser(user) })
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+const updateProfile = async (req, res) => {
+  const name = String(req.body.name || '').trim()
+  if (!name || name.length > 60) {
+    return res.status(400).json({ message: 'Name must be between 1 and 60 characters' })
+  }
+  try {
+    const user = await User.findByIdAndUpdate(req.userId, { name }, { returnDocument: 'after' }).lean()
+    if (!user) return res.status(404).json({ message: 'User not found' })
+    res.json(toPublicUser(user))
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+const changePassword = async (req, res) => {
+  const { currentPassword, newPassword } = req.body
+  if (!currentPassword || typeof newPassword !== 'string' || newPassword.length < MIN_PASSWORD) {
+    return res.status(400).json({ message: `New password must be at least ${MIN_PASSWORD} characters` })
+  }
+  try {
+    const user = await User.findById(req.userId)
+    if (!user) return res.status(404).json({ message: 'User not found' })
+    if (!(await bcrypt.compare(currentPassword, user.password))) {
+      return res.status(400).json({ message: 'Your current password is incorrect' })
+    }
+    user.password = await bcrypt.hash(newPassword, 10)
+    await user.save()
+    res.json({ message: 'Password updated' })
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Server error' })
+  }
+}
+
+// Permanently deletes the account and its projects. Payment records are kept for accounting.
+const deleteAccount = async (req, res) => {
+  const { password } = req.body
+  if (!password) return res.status(400).json({ message: 'Please confirm with your password' })
+  try {
+    const user = await User.findById(req.userId)
+    if (!user) return res.status(404).json({ message: 'User not found' })
+    if (!(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({ message: 'Password is incorrect' })
+    }
+    await Promise.all([
+      Project.deleteMany({ user: user._id }),
+      ProjectVersion.deleteMany({ user: user._id }),
+      CreditTransaction.deleteMany({ user: user._id }),
+    ])
+    await user.deleteOne()
+    res.json({ message: 'Account deleted' })
   } catch (error) {
     console.error(error)
     res.status(500).json({ message: 'Server error' })
@@ -83,5 +153,8 @@ const getMe = async (req, res) => {
 module.exports = {
   signup,
   login,
-  getMe
+  getMe,
+  updateProfile,
+  changePassword,
+  deleteAccount
 }

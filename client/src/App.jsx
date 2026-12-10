@@ -8,6 +8,7 @@ const EditorPage = lazy(() => import('./pages/EditorPage'))
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'))
 const PricingPage = lazy(() => import('./pages/PricingPage'))
 const CommunityPage = lazy(() => import('./pages/CommunityPage'))
+const AccountPage = lazy(() => import('./pages/AccountPage'))
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
 
 function PageLoader() {
@@ -29,6 +30,7 @@ function App() {
           <Route path="/projects" element={<ProjectsPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/community" element={<CommunityPage />} />
+          <Route path="/account" element={<AccountPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </Suspense>

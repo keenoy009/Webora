@@ -1,5 +1,29 @@
 const mongoose = require('mongoose')
 const Project = require('../models/Project')
+const ProjectVersion = require('../models/ProjectVersion')
+
+const MAX_VERSIONS = 25
+
+// Snapshots the project's code and keeps only the newest MAX_VERSIONS.
+const saveVersion = async (project, userId) => {
+  try {
+    await ProjectVersion.create({
+      project: project._id,
+      user: userId,
+      title: project.title,
+      code: project.code,
+      size: project.code.length
+    })
+    const stale = await ProjectVersion.find({ project: project._id })
+      .sort({ createdAt: -1 })
+      .skip(MAX_VERSIONS)
+      .select('_id')
+      .lean()
+    if (stale.length) await ProjectVersion.deleteMany({ _id: { $in: stale.map((v) => v._id) } })
+  } catch (error) {
+    console.error('Version snapshot failed:', error.message)
+  }
+}
 
 const isValidId = (id) => mongoose.Types.ObjectId.isValid(id)
 const notFound = (res) => res.status(404).json({ message: 'Project not found' })
@@ -22,6 +46,7 @@ const createProject = async (req, res) => {
       description: description || '',
       code
     })
+    await saveVersion(project, req.userId)
     res.status(201).json(project)
   } catch (error) {
     console.error(error)
@@ -77,14 +102,93 @@ const updateOwnedProject = async (req, res, update, errorMessage) => {
   }
 }
 
-const updateProject = (req, res) => {
+const updateProject = async (req, res) => {
+  const { id } = req.params
+  if (!isValidId(id)) return notFound(res)
+
   const { code, prompt, title, description } = req.body
   const update = {}
-  if (code !== undefined) update.code = code
-  if (prompt) update.prompt = prompt
+  if (typeof code === 'string' && code.trim()) update.code = code
+  if (prompt) update.prompt = String(prompt).slice(0, 4000)
   if (title) update.title = String(title).slice(0, 80)
-  if (description !== undefined) update.description = description
-  return updateOwnedProject(req, res, update, 'Error updating project')
+  if (description !== undefined) update.description = String(description).slice(0, 300)
+
+  try {
+    const previous = await Project.findOneAndUpdate(
+      { _id: id, user: req.userId },
+      update,
+      { returnDocument: 'before', projection: { code: 1 } }
+    ).lean()
+    if (!previous) return notFound(res)
+
+    const project = await Project.findById(id)
+    if (update.code !== undefined && update.code !== previous.code) {
+      await saveVersion(project, req.userId)
+    }
+    res.json(project)
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Error updating project' })
+  }
+}
+
+// ---- Version history ----
+const ensureOwner = async (req, res) => {
+  const { id } = req.params
+  if (!isValidId(id)) { notFound(res); return null }
+  const project = await Project.findOne({ _id: id, user: req.userId }).select('_id title code').lean()
+  if (!project) { notFound(res); return null }
+  return project
+}
+
+const listVersions = async (req, res) => {
+  try {
+    const project = await ensureOwner(req, res)
+    if (!project) return
+    const versions = await ProjectVersion.find({ project: project._id })
+      .select('title size createdAt')
+      .sort({ createdAt: -1 })
+      .lean()
+    res.json(versions)
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Error fetching versions' })
+  }
+}
+
+const getVersion = async (req, res) => {
+  try {
+    const project = await ensureOwner(req, res)
+    if (!project) return
+    if (!isValidId(req.params.versionId)) return notFound(res)
+    const version = await ProjectVersion.findOne({ _id: req.params.versionId, project: project._id }).lean()
+    if (!version) return res.status(404).json({ message: 'Version not found' })
+    res.json(version)
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Error fetching version' })
+  }
+}
+
+const restoreVersion = async (req, res) => {
+  try {
+    const project = await ensureOwner(req, res)
+    if (!project) return
+    if (!isValidId(req.params.versionId)) return notFound(res)
+    const version = await ProjectVersion.findOne({ _id: req.params.versionId, project: project._id }).lean()
+    if (!version) return res.status(404).json({ message: 'Version not found' })
+
+    const updated = await Project.findByIdAndUpdate(
+      project._id,
+      { code: version.code },
+      { returnDocument: 'after' }
+    )
+    await saveVersion(updated, req.userId)
+    res.json(updated)
+  } catch (error) {
+    console.error(error)
+    res.status(500).json({ message: 'Error restoring version' })
+  }
 }
 
 const publishProject = (req, res) =>
@@ -112,6 +216,7 @@ const duplicateProject = async (req, res) => {
       description: source.description,
       code: source.code
     })
+    await saveVersion(copy, req.userId)
     res.status(201).json(copy)
   } catch (error) {
     console.error(error)
@@ -126,6 +231,7 @@ const deleteProject = async (req, res) => {
   try {
     const result = await Project.findOneAndDelete({ _id: id, user: req.userId })
     if (!result) return notFound(res)
+    await ProjectVersion.deleteMany({ project: id })
     res.json({ message: 'Project deleted successfully' })
   } catch (error) {
     console.error(error)
@@ -188,6 +294,9 @@ module.exports = {
   publishProject,
   unpublishProject,
   duplicateProject,
+  listVersions,
+  getVersion,
+  restoreVersion,
   getPublishedProjects,
   servePublishedSite
 }

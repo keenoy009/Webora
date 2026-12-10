@@ -41,11 +41,7 @@ function Home() {
   const [showcase, setShowcase] = useState([])
   const [openFaq, setOpenFaq] = useState(0)
   const navigate = useNavigate()
-  const { user, refreshUser } = useAuth()
-
-  useEffect(() => {
-    refreshUser()
-  }, [refreshUser])
+  const { user } = useAuth()
 
   useEffect(() => {
     api.get('/community', { params: { sort: 'popular' } })
