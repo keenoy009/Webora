@@ -2,7 +2,7 @@
 
 Webora is an AI-powered website builder built with the MERN stack. Describe your website in plain English and the AI generates a complete, responsive website in seconds. Edit text directly on the live preview, save your projects, and publish them to the community.
 
-**Live demo:** https://webora.onrender.com
+**Live demo:** https://webora-b1nj.onrender.com
 
 > The demo runs on Render's free tier, so the first request after a period of inactivity can take up to a minute while the server wakes up.
 
